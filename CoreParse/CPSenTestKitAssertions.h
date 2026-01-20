@@ -39,7 +39,7 @@
     do { \
         CPNumberToken * t = (CPNumberToken *)token; /* this escapes the potential multiple invocations of popToken */ \
         _CPSTAssertKindOfClass_Unsafe(t, CPNumberToken); \
-        NSNumber * n = [t number]; \
+        NSNumber * n = [t numberValue]; \
         XCTAssertTrue(0==strcmp([n objCType], @encode(NSInteger)), @"Type expectation failure. Wanted %s, got %s.", @encode(NSInteger), [n objCType]); \
         XCTAssertEqual([n integerValue], ((NSInteger)expectation), @"Number fails expectation."); \
     } while (0)
@@ -47,7 +47,7 @@
     do { \
         CPNumberToken * t = (CPNumberToken *)token; \
         _CPSTAssertKindOfClass_Unsafe(t, CPNumberToken); \
-        NSNumber * n = [t number]; \
+        NSNumber * n = [t numberValue]; \
         XCTAssertTrue(0==strcmp([n objCType], @encode(NSInteger)), @"Type expectation failure. Wanted %s, got %s.", @encode(NSInteger), [n objCType]); \
         XCTAssertEqualWithAccuracy([n integerValue], ((NSInteger)expectation), ((NSInteger)accuracy), @"Number fails expectation."); \
     } while (0)
@@ -55,7 +55,7 @@
     do { \
         CPNumberToken * t = (CPNumberToken *)token; \
         _CPSTAssertKindOfClass_Unsafe(t, CPNumberToken); \
-        NSNumber * n = [t number]; \
+        NSNumber * n = [t numberValue]; \
         XCTAssertTrue(0==strcmp([n objCType], @encode(double)), @"Type expectation failure. Wanted %s, got %s.", @encode(double), [n objCType]); \
         XCTAssertEqual([n doubleValue], ((double)expectation), @"Number fails expectation."); \
     } while (0)
@@ -63,7 +63,7 @@
     do { \
         CPNumberToken * t = (CPNumberToken *)token; \
         _CPSTAssertKindOfClass_Unsafe(t, CPNumberToken); \
-        NSNumber * n = [t number]; \
+        NSNumber * n = [t numberValue]; \
         XCTAssertTrue(0==strcmp([n objCType], @encode(double)), @"Type expectation failure. Wanted %s, got %s.", @encode(double), [n objCType]); \
         XCTAssertEqualWithAccuracy([n doubleValue], ((double)expectation), ((double)accuracy), @"Number fails expectation."); \
     } while (0)

@@ -829,21 +829,32 @@
 - (void)testEncodingAndDecodingOfParsers
 {
     [self setUpMapCSS];
-    
-    NSData *d = [NSKeyedArchiver archivedDataWithRootObject:mapCssTokeniser];
-    CPTokeniser *mapCssTokeniser2 = [NSKeyedUnarchiver unarchiveObjectWithData:d];
+
+    NSError *error = nil;
+    NSData *d = [NSKeyedArchiver archivedDataWithRootObject:mapCssTokeniser requiringSecureCoding:NO error:&error];
+    XCTAssertNil(error, @"Failed to archive MapCSSTokeniser");
+    NSKeyedUnarchiver *unarchiver = [[NSKeyedUnarchiver alloc] initForReadingFromData:d error:&error];
+    XCTAssertNil(error, @"Failed to create unarchiver for MapCSSTokeniser");
+    unarchiver.requiresSecureCoding = NO;
+    CPTokeniser *mapCssTokeniser2 = [unarchiver decodeObjectForKey:NSKeyedArchiveRootObjectKey];
+    [unarchiver finishDecoding];
     [mapCssTokeniser2 setDelegate:[mapCssTokeniser delegate]];
     CPTokenStream *tokenStream = [mapCssTokeniser tokenise:mapCssInput];
     CPTokenStream *tokenStream2 = [mapCssTokeniser2 tokenise:mapCssInput];
-    
+
     XCTAssertEqualObjects(tokenStream, tokenStream2, @"Failed to encode and decode MapCSSTokeniser", nil);
-    
-    d = [NSKeyedArchiver archivedDataWithRootObject:mapCssParser];
-    CPParser *mapCssParser2 = [NSKeyedUnarchiver unarchiveObjectWithData:d];
+
+    d = [NSKeyedArchiver archivedDataWithRootObject:mapCssParser requiringSecureCoding:NO error:&error];
+    XCTAssertNil(error, @"Failed to archive MapCSSParser");
+    unarchiver = [[NSKeyedUnarchiver alloc] initForReadingFromData:d error:&error];
+    XCTAssertNil(error, @"Failed to create unarchiver for MapCSSParser");
+    unarchiver.requiresSecureCoding = NO;
+    CPParser *mapCssParser2 = [unarchiver decodeObjectForKey:NSKeyedArchiveRootObjectKey];
+    [unarchiver finishDecoding];
     CPSyntaxTree *tree = [mapCssParser2 parse:tokenStream];
-    
+
     XCTAssertNotNil(tree, @"Failed to encode and decode MapCSSParser", nil);
-    
+
     [self tearDownMapCSS];
 }
 

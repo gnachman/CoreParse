@@ -223,26 +223,9 @@
     return self;
 }
 
-+ (id)grammarWithStart:(NSString *)start backusNaurForm:(NSString *)bnf
-{
-    return [[[self alloc] initWithStart:start backusNaurForm:bnf] autorelease];
-}
-
 + (id)grammarWithStart:(NSString *)start backusNaurForm:(NSString *)bnf error:(NSError **)error
 {
     return [[[self alloc] initWithStart:start backusNaurForm:bnf error:error] autorelease];
-}
-
-- (id)initWithStart:(NSString *)initStart backusNaurForm:(NSString *)bnf
-{
-    NSError *err = nil;
-    self = [self initWithStart:initStart backusNaurForm:bnf error:&err];
-    if (nil == self)
-    {
-        NSLog(@"=== Core Parse Error ===");
-        NSLog(@"%@", err);
-    }
-    return self;
 }
 
 - (id)initWithStart:(NSString *)initStart backusNaurForm:(NSString *)bnf error:(NSError **)error

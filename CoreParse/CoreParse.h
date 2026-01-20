@@ -13,7 +13,7 @@
 #import "CPTokenRecogniser.h"
 #import "CPKeywordRecogniser.h"
 #import "CPNumberRecogniser.h"
-#import "CPWhitespaceRecogniser.h"
+#import "CPWhiteSpaceRecogniser.h"
 #import "CPIdentifierRecogniser.h"
 #import "CPQuotedRecogniser.h"
 #import "CPRegexpRecogniser.h"
@@ -40,3 +40,5 @@
 #import "CPLALR1Parser.h"
 
 #import "CPJSONParser.h"
+
+#import "CPGrammarProcessor.h"

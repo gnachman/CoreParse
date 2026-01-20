@@ -171,3 +171,405 @@ CoreParse offers three types of parser - SLR, LR(1) and LALR(1):
 It is recommended that you start with an SLR parser (unless you know better), and when a parser cannot be generated for your grammar, move onto an LALR(1) parser.  LR(1) parsers are not really recommended at all, though may be useful in extreme circumstances.
 
 It is recommended that if you have a significant grammar that requires an LALR(1) parser, you should use NSKeyedArchiving to archive the parser to a file.  You should then read this file, and unarchive it when your application runs to save generating the parser every time it runs, as parser generation can take some time.
+
+Swift Grammar DSL
+=================
+
+CoreParse includes a type-safe Swift DSL for defining grammars. This provides compile-time checking of your grammar rules and automatic BNF generation.
+
+Basic Usage
+-----------
+
+Define your AST types by conforming to `CPRule` (for non-terminals) or `CPToken` (for terminals):
+
+```swift
+struct Call: CPRule {
+    static let name = "call"
+    init() {}
+}
+
+struct CallSequence: CPRule {
+    static let name = "callsequence"
+    let calls: [Call]
+    init() { calls = [] }
+    init(calls: [Call]) { self.calls = calls }
+}
+```
+
+Build your grammar using the `CPGrammarBuilder` type:
+
+```swift
+let processor = CPGrammarProcessor()
+let builder = CPGrammarBuilder(processor: processor)
+
+// Single call becomes a sequence
+builder.add(Call()) { call in
+    CallSequence(calls: [call])
+}
+
+// Sequence ; call becomes extended sequence
+builder.add(CallSequence(), ";", Call()) { seq, _, call in
+    CallSequence(calls: seq.calls + [call])
+}
+
+// Get the BNF string for use with CoreParse
+let bnf = processor.backusNaurForm
+// "0 <callsequence> ::= <call>\n1 <callsequence> ::= <callsequence> ';' <call>\n"
+```
+
+Optional Groups, Repetition
+---------------------------
+
+The DSL supports optional groups, zero-or-more, and one-or-more repetition:
+
+```swift
+// Optional group: (A B C)?
+builder.add(Call(), "?", opt(Expr(), ":", Expr())) { call, _, optMatch in
+    // optMatch is CPOptionalMatch3<Expr, CPLit, Expr>
+    if let (thenExpr, _, elseExpr) = optMatch.values {
+        return ConditionalCall(base: call, then: thenExpr, else: elseExpr)
+    }
+    return ConditionalCall(base: call, then: nil, else: nil)
+}
+
+// Zero-or-more: (A)*
+builder.add(many(Call())) { matches in
+    // matches is CPManyMatch1<Call>
+    CallSequence(calls: matches.elements)
+}
+
+// One-or-more: (A)+
+builder.add(some(Call())) { matches in
+    // matches is CPSomeMatch1<Call>
+    CallSequence(calls: matches.elements)
+}
+```
+
+The `opt()`, `many()`, and `some()` functions support 1-4 arguments:
+
+```swift
+opt(A())                    // CPOptionalGroup1 -> CPOptionalMatch1
+opt(A(), B())               // CPOptionalGroup2 -> CPOptionalMatch2
+opt(A(), B(), C())          // CPOptionalGroup3 -> CPOptionalMatch3
+opt(A(), B(), C(), D())     // CPOptionalGroup4 -> CPOptionalMatch4
+```
+
+Match Types
+-----------
+
+**CPOptionalMatch1-4**: Contains an optional value/tuple.
+- `.value` (for Match1) or `.values` (for Match2-4): The matched value(s) or nil
+- `.map { ... }`: Transform the value if present
+
+**CPManyMatch1-4**: Contains an array of matched elements.
+- `.elements`: Array of matched values/tuples
+- `.isEmpty`, `.count`: Check size
+
+**CPSomeMatch1-4**: Contains a non-empty array of matched elements.
+- `.elements`: Array of matched values/tuples
+- `.first`: The first matched element
+- `.rest`: Remaining elements after the first
+- `.count`: Number of elements
+
+Future: Upgrading to macOS 14+ (Parameter Packs)
+------------------------------------------------
+
+The fixed-arity types (`CPOptionalMatch1`, `CPMany2`, etc.) exist for compatibility with macOS 12-13. When the deployment target is raised to macOS 14.0+, you can simplify by using the parameter pack versions which handle any arity automatically.
+
+**To upgrade when deployment target >= macOS 14.0:**
+
+1. Delete `CPGrammarFixedArity.swift` entirely (it contains all the fixed-arity types)
+
+2. In `CPGrammar.swift`, remove the `@available(macOS 14.0, *)` annotations from:
+   - `CPOptionalMatch`, `CPOptionalGroup`, `opt()`
+   - `CPManyMatch`, `CPSomeMatch`, `CPMany`, `CPSome`, `many()`, `some()`
+   - Their extensions and the `CPGrammarBuilder` parameter pack add method
+
+3. Update any code using fixed-arity types:
+   - `CPOptionalMatch1<T>` -> `CPOptionalMatch<T>`
+   - `CPOptionalMatch2<A, B>` -> `CPOptionalMatch<A, B>`
+   - `CPManyMatch1<T>` -> `CPManyMatch<T>`
+   - etc.
+
+4. Note that `CPOptionalMatch1.value` becomes `CPOptionalMatch.values` (tuple)
+
+The parameter pack versions use Swift's variadic generics (`<each T>`) and provide identical functionality with cleaner code.
+
+Built-in Token Types
+--------------------
+
+The Swift DSL provides wrapper types for CoreParse's built-in Obj-C tokens:
+
+| Swift Type | Obj-C Token | BNF Name | Properties |
+|------------|-------------|----------|------------|
+| `CPNumber` | `CPNumberToken` | `'Number'` | `.value: NSNumber` |
+| `CPIdentifier` | `CPIdentifierToken` | `'Identifier'` | `.identifier: String` |
+| `CPQuoted` | `CPQuotedToken` | Custom (e.g., `'String'`) | `.content`, `.quoteType`, `.tokenName` |
+| `CPLit` | `CPKeywordToken` / String | Literal (e.g., `'+'`) | `.value: String` |
+
+### Using Built-in Token Types
+
+```swift
+let processor = CPGrammarProcessor()
+let builder = CPGrammarBuilder(processor: processor)
+
+// Match numbers
+builder.add(CPNumber()) { num in
+    NumberExpr(value: num.value.doubleValue)
+}
+
+// Match identifiers
+builder.add(CPIdentifier()) { id in
+    VariableExpr(name: id.identifier)
+}
+
+// Match quoted strings (tokenName must match recognizer's name)
+builder.add(CPQuoted(tokenName: "String")) { str in
+    StringExpr(value: str.content)
+}
+
+// Combine them: identifier = number
+builder.add(CPIdentifier(), "=", CPNumber()) { id, _, num in
+    Assignment(variable: id.identifier, value: num.value)
+}
+```
+
+### Configuring the Tokenizer
+
+The Swift DSL types work with CoreParse's Obj-C tokenizer. You must configure the tokenizer with recognizers that produce the corresponding tokens:
+
+```swift
+let tokeniser = CPTokeniser()
+
+// For CPNumber - produces CPNumberToken with name "Number"
+tokeniser.addTokenRecogniser(CPNumberRecogniser.numberRecogniser())
+
+// For CPIdentifier - produces CPIdentifierToken with name "Identifier"
+tokeniser.addTokenRecogniser(CPIdentifierRecogniser.identifierRecogniser())
+
+// For CPQuoted - produces CPQuotedToken with custom name
+// The "name" parameter MUST match CPQuoted(tokenName:) in your grammar
+tokeniser.addTokenRecogniser(
+    CPQuotedRecogniser(
+        startQuote: "\"",
+        endQuote: "\"",
+        escapeSequence: "\\",
+        maximumLength: NSNotFound,
+        name: "String"  // <-- This must match CPQuoted(tokenName: "String")
+    )
+)
+
+// For string literals like "=" or "+" - produces CPKeywordToken
+tokeniser.addTokenRecogniser(CPKeywordRecogniser(keyword: "="))
+
+// Whitespace (typically filtered out via delegate)
+tokeniser.addTokenRecogniser(CPWhiteSpaceRecogniser.whiteSpaceRecogniser())
+```
+
+Custom Token Types
+------------------
+
+You can create custom Swift token wrappers for use with custom Obj-C recognizers by conforming to `CPObjCTokenConvertible`.
+
+### The CPObjCTokenConvertible Protocol
+
+```swift
+public protocol CPObjCTokenConvertible {
+    /// Attempts to create an instance from an Obj-C token value.
+    init?(objcValue: Any)
+}
+```
+
+### Creating a Custom Token Wrapper
+
+```swift
+// 1. Define your Swift token type
+struct RegexToken: CPToken, CPObjCTokenConvertible {
+    static let name = "Regex"  // Must match your recognizer's token name
+
+    let pattern: String
+    let flags: String
+
+    init() {
+        self.pattern = ""
+        self.flags = ""
+    }
+
+    init(pattern: String, flags: String) {
+        self.pattern = pattern
+        self.flags = flags
+    }
+
+    // 2. Implement conversion from your Obj-C token type
+    init?(objcValue: Any) {
+        // Check for your specific Obj-C token type
+        guard let regexToken = objcValue as? MyRegexToken else {
+            return nil
+        }
+        self.pattern = regexToken.pattern
+        self.flags = regexToken.flags
+    }
+}
+
+// 3. Use it in grammar rules
+builder.add(RegexToken()) { regex in
+    RegexExpr(pattern: regex.pattern, flags: regex.flags)
+}
+```
+
+### Custom Recognizer Example
+
+If your custom recognizer produces a dictionary or other non-CPToken type:
+
+```swift
+struct JsonLiteralToken: CPToken, CPObjCTokenConvertible {
+    static let name = "JsonLiteral"
+    let jsonValue: Any
+
+    init() { self.jsonValue = NSNull() }
+
+    init?(objcValue: Any) {
+        // Handle whatever your recognizer produces
+        guard let dict = objcValue as? NSDictionary,
+              let type = dict["type"] as? String,
+              type == "json" else {
+            return nil
+        }
+        self.jsonValue = dict["value"] ?? NSNull()
+    }
+}
+```
+
+Complete Example: Expression Parser
+-----------------------------------
+
+Here's a complete example showing tokenizer and grammar integration for a simple expression language:
+
+```swift
+import CoreParse
+
+// MARK: - AST Types
+
+struct NumberExpr: CPRule {
+    static let name = "number_expr"
+    let value: Double
+    init() { value = 0 }
+    init(_ value: Double) { self.value = value }
+}
+
+struct BinaryExpr: CPRule {
+    static let name = "binary_expr"
+    let left: any CPRule
+    let op: String
+    let right: any CPRule
+    init() { left = NumberExpr(); op = ""; right = NumberExpr() }
+    init(left: any CPRule, op: String, right: any CPRule) {
+        self.left = left; self.op = op; self.right = right
+    }
+}
+
+struct Expr: CPRule {
+    static let name = "expr"
+    let inner: any CPRule
+    init() { inner = NumberExpr() }
+    init(_ inner: any CPRule) { self.inner = inner }
+}
+
+// MARK: - Tokenizer Setup
+
+func createTokeniser() -> CPTokeniser {
+    let tokeniser = CPTokeniser()
+
+    // Numbers: 42, 3.14, -7
+    tokeniser.addTokenRecogniser(CPNumberRecogniser.numberRecogniser())
+
+    // Operators
+    tokeniser.addTokenRecogniser(CPKeywordRecogniser(keyword: "+"))
+    tokeniser.addTokenRecogniser(CPKeywordRecogniser(keyword: "-"))
+    tokeniser.addTokenRecogniser(CPKeywordRecogniser(keyword: "*"))
+    tokeniser.addTokenRecogniser(CPKeywordRecogniser(keyword: "/"))
+    tokeniser.addTokenRecogniser(CPKeywordRecogniser(keyword: "("))
+    tokeniser.addTokenRecogniser(CPKeywordRecogniser(keyword: ")"))
+
+    // Whitespace (will be filtered)
+    tokeniser.addTokenRecogniser(CPWhiteSpaceRecogniser.whiteSpaceRecogniser())
+
+    return tokeniser
+}
+
+// MARK: - Grammar Setup
+
+func createGrammar() -> (CPGrammarProcessor, CPGrammarBuilder) {
+    let processor = CPGrammarProcessor()
+    let builder = CPGrammarBuilder(processor: processor)
+
+    // expr ::= 'Number'
+    builder.add(CPNumber()) { num in
+        Expr(NumberExpr(num.value.doubleValue))
+    }
+
+    // expr ::= expr '+' expr
+    builder.add(Expr(), "+", Expr()) { left, op, right in
+        Expr(BinaryExpr(left: left.inner, op: op.value, right: right.inner))
+    }
+
+    // expr ::= expr '*' expr
+    builder.add(Expr(), "*", Expr()) { left, op, right in
+        Expr(BinaryExpr(left: left.inner, op: op.value, right: right.inner))
+    }
+
+    // expr ::= '(' expr ')'
+    builder.add("(", Expr(), ")") { _, inner, _ in
+        inner
+    }
+
+    return (processor, builder)
+}
+
+// MARK: - Parsing
+
+class TokeniserDelegate: NSObject, CPTokeniserDelegate {
+    func tokeniser(_ tokeniser: CPTokeniser, shouldConsumeToken token: CPToken) -> Bool {
+        return true
+    }
+
+    func tokeniser(_ tokeniser: CPTokeniser, requestsToken token: CPToken, pushedOnto stream: CPTokenStream) {
+        // Filter out whitespace
+        if !token.isWhiteSpaceToken() {
+            stream.pushToken(token)
+        }
+    }
+}
+
+func parse(_ input: String) -> Expr? {
+    let tokeniser = createTokeniser()
+    let delegate = TokeniserDelegate()
+    tokeniser.delegate = delegate
+
+    let (processor, _) = createGrammar()
+
+    // Create Obj-C grammar from the BNF (no name collision with CPGrammarBuilder!)
+    guard let bnf = processor.backusNaurForm,
+          let grammar = CPGrammar(start: "expr", backusNaurForm: bnf, error: nil) else {
+        return nil
+    }
+    let parser = CPLALR1Parser(grammar: grammar)
+
+    let tokens = tokeniser.tokenise(input)
+    guard let result = parser.parse(tokens) as? CPBox else { return nil }
+
+    return result.unbox(as: Expr.self)
+}
+
+// Usage
+if let result = parse("2 + 3 * 4") {
+    print(result)  // Expr containing the AST
+}
+```
+
+This example demonstrates:
+- Using `CPNumber` to match numeric tokens
+- Using string literals (`"+"`, `"*"`, etc.) for operators
+- Configuring the tokenizer with appropriate recognizers
+- Filtering whitespace via the tokenizer delegate
+- Building an AST from the parsed result
